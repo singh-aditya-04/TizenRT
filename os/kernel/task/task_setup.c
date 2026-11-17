@@ -488,6 +488,7 @@ static int nxthread_setup_scheduler(FAR struct tcb_s *tcb, int priority,
 
 		up_initial_state(tcb);
 
+#ifdef CONFIG_IRQ_FIN_WAIT
 		/* Initialize the fin irq-event mailbox.  The fields are only
 		 * meaningful as "no event" when they hold NO_FIN_DATA, and a
 		 * zero-initialized TCB would otherwise look like a pending
@@ -496,6 +497,7 @@ static int nxthread_setup_scheduler(FAR struct tcb_s *tcb, int priority,
 
 		tcb->fin_data = NO_FIN_DATA;
 		tcb->pending_fin_data = NO_FIN_DATA;
+#endif
 
 		/* Add the task to the inactive task list */
 
