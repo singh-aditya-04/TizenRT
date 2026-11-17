@@ -28,6 +28,8 @@
 #include <tinyara/sched.h>
 #include "sched/sched.h"
 
+#ifdef CONFIG_IRQ_FIN_WAIT
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -92,3 +94,15 @@ int fin_notify(pid_t pid, int data)
 	return OK;
 }
 
+#else
+/* The interface is disabled (CONFIG_IRQ_FIN_WAIT is not set): the entry
+ * point still exists so that callers and the syscall plumbing link in
+ * every configuration, but it is inert - the event is dropped.
+ */
+
+int fin_notify(pid_t pid, int data)
+{
+	return OK;
+}
+
+#endif

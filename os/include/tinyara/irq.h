@@ -335,11 +335,11 @@ int irqchain_detach(int irq, xcpt_t isr, FAR void *arg);
  * is blocked in fin_wait() (task_state TSTATE_WAIT_FIN) it is unblocked,
  * otherwise the data is only queued in its TCB for the next fin_wait().
  * fin_wait() returns the received data, or NO_FIN_DATA if none was pending
- * and none arrives.
  */
 
 int fin_notify(pid_t pid, int data);
 int fin_wait(void);
+void fin_block(void);
 
 /****************************************************************************
  * Name: enter_critical_section

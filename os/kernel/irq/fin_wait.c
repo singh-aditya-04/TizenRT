@@ -30,6 +30,8 @@
 #include <tinyara/sched.h>
 #include "sched/sched.h"
 
+#ifdef CONFIG_IRQ_FIN_WAIT
+
 /****************************************************************************
  * Public Data
  ****************************************************************************/
@@ -103,7 +105,7 @@ int fin_wait(void)
 	nxsched_remove_self(tcb);
 
 	tcb->task_state = TSTATE_WAIT_FIN;
-	nxsched_add_prioritized(tcb, list_waitingforfin());
+	dq_addlast((FAR dq_entry_t *)tcb, list_waitingforfin());
 
 	/* Now, perform the context switch */
 
@@ -121,3 +123,59 @@ int fin_wait(void)
 
 	return ret;
 }
+
+/****************************************************************************
+ * Name: fin_block
+ *
+ * Description:
+ *   This function blocks the calling task in TSTATE_WAIT_FIN until a
+ *   fin_notify() unblocks it, without touching the fin data mailbox.
+ *   It is intended for kernel threads (e.g. the binary manager fault
+ *   message receiver) that use the fin notification as a pure wakeup
+ *   event and dequeue their own payload.
+ *
+ * Inputs:
+ *   None.
+ *
+ * Return Value:
+ *   OK
+ *
+ ****************************************************************************/
+
+void fin_block(void)
+{
+	irqstate_t saved_state;
+	FAR struct tcb_s *tcb;
+
+	saved_state = enter_critical_section();
+
+	tcb = this_task();
+	DEBUGASSERT(tcb != NULL);
+
+	nxsched_remove_self(tcb);
+
+	tcb->task_state = TSTATE_WAIT_FIN;
+	dq_addlast((FAR dq_entry_t *)tcb, list_waitingforfin());
+
+	up_switch_context(this_task(), tcb);
+
+	leave_critical_section(saved_state);
+}
+
+#else
+/* The interface is disabled (CONFIG_IRQ_FIN_WAIT is not set): the entry
+ * points still exist so that callers and the syscall plumbing link in
+ * every configuration, but they are inert - fin_wait() returns
+ * immediately with NO_FIN_DATA and fin_block() returns without blocking.
+ */
+
+int fin_wait(void)
+{
+	return NO_FIN_DATA;
+}
+
+void fin_block(void)
+{
+}
+
+#endif
