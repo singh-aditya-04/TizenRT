@@ -38,12 +38,21 @@
 #include <tinyara/reboot_reason.h>
 #endif
 #endif
+#ifdef CONFIG_SMP
+extern void up_cpu_pause_all(void);
+extern void up_cpu_resume_all(void);
+#endif
 
 #if defined(CONFIG_APP_BINARY_SEPARATION) && defined(__KERNEL__) && defined(CONFIG_DEBUG_MM_HEAPINFO)
 #include "binary_manager/binary_manager_internal.h"
 #include "sched/sched.h"
 #include <tinyara/binfmt/binfmt.h>
 #endif
+#include "mm_heap/mm.h"
+#include <stdint.h>
+#include <debug.h>
+#include <string.h>
+
 
 #include <tinyara/security_level.h>
 
@@ -64,6 +73,31 @@
  * Return Value: None
  *
  ************************************************************************/
+static size_t mm_largest_aligned_free(FAR struct mm_heap_s *heap, size_t align)
+{
+	size_t largest = 0;
+	int ndx;
+
+	mm_lock(heap);
+	for (ndx = 0; ndx < MM_NNODES; ndx++) {
+		FAR struct mm_freenode_s *node = heap->mm_nodelist[ndx].flink;
+
+		while (node != &heap->mm_nodelist[ndx]) {
+			uintptr_t start = (uintptr_t)node + MM_SIZEOF_ALLOCNODE;
+			uintptr_t end = (uintptr_t)node + MM_SIZEOF_NODE(node);
+			uintptr_t data = (start + align - 1) & ~((uintptr_t)align - 1);
+
+			if (end > data && (size_t)(end - data) > largest) {
+				largest = (size_t)(end - data);
+			}
+			node = node->flink;
+	}
+    }
+	mm_unlock(heap);
+
+   return largest;
+}
+
 
 #if defined(CONFIG_APP_BINARY_SEPARATION) && !defined(__KERNEL__)
 void mm_ioctl_alloc_fail(size_t size, size_t align, mmaddress_t caller)
@@ -98,7 +132,7 @@ void mm_ioctl_garbagecollection(void)
 
 #else
 
-void mm_manage_alloc_fail_dump(struct mm_heap_s *heap, int startidx, int endidx, size_t size, size_t align, int heap_type, mmaddress_t caller)
+static void mm_manage_alloc_fail_dump(FAR struct mm_heap_s *heap, size_t size, size_t align, int heap_type, mmaddress_t caller)
 {
 #ifdef CONFIG_SMP
 	/* If SMP is enabled then we need to pause all the other cpu's immediately.
@@ -111,31 +145,19 @@ void mm_manage_alloc_fail_dump(struct mm_heap_s *heap, int startidx, int endidx,
 #ifdef CONFIG_MM_ASSERT_ON_FAIL
 	abort_mode = true;
 #endif
-
-	mfdbg("Allocation failed from %s heap.\n", (heap_type == KERNEL_HEAP) ? KERNEL_STR : USER_STR);
-	mfdbg(" - requested size %u\n", size);
+	mfdbg("Allocation failed from %s heap.\n", (heap_type == MM_HEAP_TYPE_KERNEL) ? KERNEL_STR : USER_STR);
+	mfdbg(" - requested size %u\n", (unsigned int)size);
 	if (align) {
-		mfdbg(" - requested alignment %u\n", align);
+		mfdbg(" - requested alignment %u\n", (unsigned int)align);
 	}
 #ifdef CONFIG_DEBUG_MM_HEAPINFO
-	mfdbg(" - caller address = 0x%08x\n", caller);
+	mfdbg(" - caller address = 0x%08x\n", (unsigned long)caller);
 #endif
+	struct mallinfo info = mm_mallinfo(heap);
 
-	struct mallinfo info;
-	memset(&info, 0, sizeof(struct mallinfo));
-	for (int idx = startidx; idx <= endidx; idx++) {
-		mm_mallinfo(&heap[idx], &info);
-	}
-
-	if (align) {
-		mfdbg(" - largest un-aligned free size : %d\n", info.mxordblk);
-		memset(&info, 0, sizeof(struct mallinfo));
-		for (int idx = startidx; idx <= endidx; idx++) {
-			mm_mallinfo_aligned(&heap[idx], &info, align);
-		}
-		mfdbg(" - largest algined free size : %d\n", info.mxordblk);
-	} else {
-		mfdbg(" - largest free size : %d\n", info.mxordblk);
+	mfdbg(" - largest free size : %d\n", info.mxordblk);
+	if (align > 1 && (align & (align - 1)) == 0) {
+		mfdbg(" - largest aligned free size : %u\n", (unsigned int)mm_largest_aligned_free(heap, align));
 	}
 	mfdbg(" - total free size   : %d\n", info.fordblks);
 
@@ -154,9 +176,9 @@ void mm_manage_alloc_fail_dump(struct mm_heap_s *heap, int startidx, int endidx,
 	}
 #endif
 
-	for (int idx = startidx; idx <= endidx; idx++) {
-		heapinfo_parse_heap(&heap[idx], HEAPINFO_DETAIL_ALL, HEAPINFO_PID_ALL);
-	}
+	mfdbg("*************************************************************************************\n");
+	mfdbg("                Summary of %s heap memory usage\n", (heap_type == MM_HEAP_TYPE_KERNEL) ? KERNEL_STR : USER_STR);
+	mfdbg("*************************************************************************************\n\n");
 
 #ifdef CONFIG_APP_BINARY_SEPARATION
 	for (int index = 1; index <= CONFIG_NUM_APPS; index++) {
@@ -180,6 +202,7 @@ void mm_manage_alloc_fail_dump(struct mm_heap_s *heap, int startidx, int endidx,
 		}
 	}
 #endif /* CONFIG_APP_BINARY_SEPARATION */
+	heapinfo_parse_heap(heap, HEAPINFO_DETAIL_ALL, HEAPINFO_PID_ALL);
 #endif /* CONFIG_DEBUG_MM_HEAPINFO */
 
 #ifdef CONFIG_SMP
@@ -190,27 +213,19 @@ void mm_manage_alloc_fail_dump(struct mm_heap_s *heap, int startidx, int endidx,
 #endif
 }
 
-void mm_manage_alloc_fail(struct mm_heap_s *heap, int startidx, int endidx, size_t size, size_t align, int heap_type, mmaddress_t caller)
+void mm_manage_alloc_fail(FAR struct mm_heap_s *heap, size_t size, size_t align, int heap_type, mmaddress_t caller)
 {
 	irqstate_t flags = enter_critical_section();
 
 #ifdef CONFIG_MM_ASSERT_ON_FAIL
 #ifdef CONFIG_SYSTEM_REBOOT_REASON
-#ifdef CONFIG_APP_BINARY_SEPARATION
-	if (heap_type == KERNEL_HEAP) {
-		WRITE_REBOOT_REASON(REBOOT_SYSTEM_MEMORYALLOCFAIL);
-	} else {
-		WRITE_REBOOT_REASON(REBOOT_USER_MEMORYALLOCFAIL);
-	}
-#else
 	WRITE_REBOOT_REASON(REBOOT_SYSTEM_MEMORYALLOCFAIL);
-#endif
 #endif
 #endif /* CONFIG_MM_ASSERT_ON_FAIL */
 
 	/* If secure state, do not print memory usage and address infomation */
 	if (!IS_SECURE_STATE()) {
-		mm_manage_alloc_fail_dump(heap, startidx, endidx, size, align, heap_type, caller);
+	mm_manage_alloc_fail_dump(heap, size, align, heap_type, caller);
 	}
 
 #ifdef CONFIG_MM_ASSERT_ON_FAIL
