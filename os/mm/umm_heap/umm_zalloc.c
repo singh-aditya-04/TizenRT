@@ -85,7 +85,11 @@ FAR void *zalloc(size_t size)
 
 	/* Use mm_zalloc() because it implements the clear */
 
+#ifdef CONFIG_SCHED_BACKTRACE
 	ret = mm_zalloc(USR_HEAP, size);
+#else
+	ret = mm_zalloc(USR_HEAP, size, (mmaddress_t)__builtin_return_address(0));
+#endif
 	if (ret == NULL) {
 		set_errno(ENOMEM);
 	} else {

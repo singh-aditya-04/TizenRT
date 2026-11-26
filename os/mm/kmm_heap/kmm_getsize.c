@@ -50,7 +50,7 @@ size_t kmm_get_largest_freenode_size(void)
 #ifdef CONFIG_DEBUG_MM_HEAPINFO
 size_t kmm_get_heap_free_size(void)
 {
-	return mm_get_heap_free_size();
+	return mm_get_heap_free_size_of((FAR struct mm_heap_s *)KRN_HEAP);
 }
 #endif /* CONFIG_DEBUG_MM_HEAPINFO */
 

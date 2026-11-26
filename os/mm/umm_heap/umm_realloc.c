@@ -92,7 +92,12 @@ FAR void *realloc(FAR void *oldmem, size_t size)
 	 */
 
 	do {
+#ifdef CONFIG_SCHED_BACKTRACE
 		mem = mm_realloc(USR_HEAP, oldmem, size);
+#else
+		mem = mm_realloc(USR_HEAP, oldmem, size,
+		                 (mmaddress_t)__builtin_return_address(0));
+#endif
 		if (!mem) {
 			brkaddr = sbrk(size < 1 ? 1 : size);
 			if (brkaddr == (FAR void *)-1) {
@@ -105,8 +110,16 @@ FAR void *realloc(FAR void *oldmem, size_t size)
 #else
 	FAR void *ret;
 
+#ifdef CONFIG_SCHED_BACKTRACE
 	ret = mm_realloc(USR_HEAP, oldmem, size);
+#else
+	ret = mm_realloc(USR_HEAP, oldmem, size,
+	                 (mmaddress_t)__builtin_return_address(0));
+#endif
 	if (ret == NULL) {
+#ifdef CONFIG_MM_MANAGE_ALLOCFAIL
+		mm_manage_alloc_fail((FAR struct mm_heap_s *)USR_HEAP, size, 0, MM_HEAP_TYPE_USER, MM_ALLOCFAIL_CALLER);
+#endif
 		set_errno(ENOMEM);
 	} else {
 		mm_notify_pressure(mm_heapfree(USR_HEAP),

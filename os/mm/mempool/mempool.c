@@ -58,7 +58,7 @@
  ****************************************************************************/
 
 #define MEMPOOL_HEADER_SIZE (sizeof(sq_entry_t) + CONFIG_MM_NODE_GUARDSIZE)
-
+#define CONFIG_MM_HEAP_MEMPOOL_BACKTRACE_SKIP 1
 #if CONFIG_MM_BACKTRACE >= 0
 #define MEMPOOL_MAGIC_FREE  0x55555555
 #define MEMPOOL_MAGIC_ALLOC 0xAAAAAAAA

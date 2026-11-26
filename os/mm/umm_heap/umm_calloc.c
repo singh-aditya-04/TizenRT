@@ -89,7 +89,12 @@ FAR void *calloc(size_t n, size_t elem_size)
 #else
 	/* Use mm_calloc() because it implements the clear */
 
+#ifdef CONFIG_SCHED_BACKTRACE
 	FAR void *mem = mm_calloc(USR_HEAP, n, elem_size);
+#else
+	FAR void *mem = mm_calloc(USR_HEAP, n, elem_size,
+	                          (mmaddress_t)__builtin_return_address(0));
+#endif
 
 	if (mem == NULL) {
 		set_errno(ENOMEM);

@@ -80,8 +80,16 @@ FAR void *malloc(size_t size)
 
 	/* Use mm_malloc() because it implements the clear */
 
+#ifdef CONFIG_SCHED_BACKTRACE
 	ret = mm_malloc(USR_HEAP, size);
+#else
+	ret = mm_malloc(USR_HEAP, size,
+	                (mmaddress_t)__builtin_return_address(0));
+#endif
 	if (ret == NULL) {
+#ifdef CONFIG_MM_MANAGE_ALLOCFAIL
+		mm_manage_alloc_fail((FAR struct mm_heap_s *)USR_HEAP, size, 0, MM_HEAP_TYPE_USER, MM_ALLOCFAIL_CALLER);
+#endif
 		set_errno(ENOMEM);
 	} else {
 		mm_notify_pressure(mm_heapfree(USR_HEAP),

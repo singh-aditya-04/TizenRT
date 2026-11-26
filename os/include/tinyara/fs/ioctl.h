@@ -133,6 +133,7 @@
 #define _PTPBASE        (0x4700) /* PTP ioctl commands */
 #define _PMBASE         (0x4800) /* TizenRT pm driver ioctl commands */
 #define _COMPBASE       (0x4900) /* compress ioctl commands */
+#define _MMINFOBASE     (0x4a00) /* Mminfo driver ioctl commands */
 #define _WLIOCBASE      (0x8b00) /* Wireless modules ioctl network commands */
 
 /* boardctl() commands share the same number space */
@@ -871,6 +872,16 @@
 #define PMIOC_METRICS         _PMIOC(0x0007)
 #define PMIOC_SUSPEND_COUNT   _PMIOC(0x0008)
 #define PMIOC_START           _PMIOC(0x0009)
+
+/* TizenRT mminfo driver ioctl definitions **********************************/
+
+#define _MMINFOIOCVALID(c)    (_IOC_TYPE(c) == _MMINFOBASE)
+#define _MMINFOIOC(nr)        _IOC(_MMINFOBASE, nr)
+
+#define MMINFOIOC_HEAP              _MMINFOIOC(0x0001)
+#define MMINFOIOC_PARSE             _MMINFOIOC(0x0002)
+#define MMINFOIOC_MNG_ALLOCFAIL     _MMINFOIOC(0x0003)
+#define MMINFOIOC_GC                _MMINFOIOC(0x0004)
 
 /* Compress driver ioctl definitions ****************************************/
 
