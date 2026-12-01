@@ -4860,6 +4860,15 @@ static int smart_ioctl(FAR struct inode *inode, int cmd, unsigned long arg)
 	 */
 
 	switch (cmd) {
+		/* The NuttX 12.13.0 MTD layer dropped MTDIOC_XIPBASE
+		 * (os/include/tinyara/mtd/mtd.h only documents it and points
+		 * at BIOC_XIPBASE, which the block driver in front of us is
+		 * supposed to answer), so this passthrough cannot be rebuilt
+		 * here and BIOC_XIPBASE on a SMART node falls through to the
+		 * underlying MTD device / -ENOTTY.  Keep the case: it becomes
+		 * live again as soon as the MTD ioctl comes back.
+		 */
+
 	#ifdef MTDIOC_XIPBASE
 	case BIOC_XIPBASE:
 		/* The argument accompanying the BIOC_XIPBASE should be non-NULL.  If
@@ -5000,7 +5009,6 @@ static int smart_ioctl(FAR struct inode *inode, int cmd, unsigned long arg)
 		}
 		goto ok_out;
 
-	#ifdef BIOC_FIBMAP
 	case BIOC_FIBMAP:
 		sector = (uint16_t)arg;
 		if (sector >= dev->totalsectors) {
@@ -5018,7 +5026,6 @@ static int smart_ioctl(FAR struct inode *inode, int cmd, unsigned long arg)
 		ret = (int)smart_cache_lookup(dev, sector);
 #endif
 		goto ok_out;
-#endif
 
 #if defined(CONFIG_FS_PROCFS) && !defined(CONFIG_FS_PROCFS_EXCLUDE_SMARTFS)
 	case BIOC_GETPROCFSD:
@@ -6100,6 +6107,23 @@ int smart_initialize(int minor, FAR struct mtd_dev_s *mtd, FAR const char *partn
 #ifdef CONFIG_SMARTFS_MULTI_ROOT_DIRS
 		dev->minor = minor;
 #endif
+
+#ifdef CONFIG_MTD_SMART_JOURNALING
+		/* Initialize the journal before scanning the device.
+		 * smart_journal_init() is the only pass that replays the journal
+		 * and rebuilds journal_seq, the block map and the write address,
+		 * and both smart_scan() and every later journaled write depend
+		 * on that state.  Scanning first makes smart_scan() report the
+		 * journal as empty and lets writes be aimed at slots that still
+		 * hold pre-cut records, which then fail their CRC verification.
+		 */
+		ret = smart_journal_init(dev);
+		if (ret < 0) {
+			fdbg("journal init failed ret : %d\n", ret);
+			goto errout;
+		}
+#endif
+
 		/* Do a scan of the device. */
 		smart_scan(dev);
 
@@ -6145,16 +6169,6 @@ int smart_initialize(int minor, FAR struct mtd_dev_s *mtd, FAR const char *partn
 			fdbg("register_blockdriver failed: %d\n", -ret);
 			goto errout;
 		}
-
-#ifdef CONFIG_MTD_SMART_JOURNALING
-		/* Now ready to initialize journal here */
-		ret = smart_journal_init(dev);
-		if (ret < 0) {
-			fdbg("journal init failed ret : %d\n", ret);
-			goto errout;
-		}
-#endif
-
 	}
 
 	return OK;
