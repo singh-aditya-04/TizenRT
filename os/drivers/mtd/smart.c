@@ -495,6 +495,7 @@ static int smart_journal_scan(FAR struct smart_struct_s *dev, bool print_dump);
 static int smart_journal_recovery(FAR struct smart_struct_s *dev, journal_log_t *log);
 static int smart_validate_journal_crc(journal_log_t *log);
 static crc_t smart_calc_journal_crc(journal_log_t *log);
+static bool smart_journal_check_log_empty(journal_log_t *log);
 
 #endif
 /****************************************************************************
@@ -5280,6 +5281,19 @@ static int smart_journal_checkin(FAR struct smart_struct_s *dev, journal_log_t *
 #endif
 	/* First write Journal log with Checkin state */
 
+	/* TEMP DEBUG (journal write investigation): NOR can only clear bits, so
+	 * programming a slot that is not fully erased yields content that fails
+	 * its own CRC.  smart_journal_scan() tests every slot against a full
+	 * record erase pattern, so this must not trigger; if it prints, the slot
+	 * really is not erased and the journal geometry/erase state is wrong.
+	 */
+
+	ret = MTD_READ(dev->mtd, address, log_size, (FAR uint8_t *)&buf);
+	if (ret == log_size && !smart_journal_check_log_empty(&buf)) {
+		fdbg("JDBG: slot NOT erased before write ! seq : %d address : %u type : %d\n",
+		     dev->journal_seq, address, type);
+	}
+
 #ifdef CONFIG_MTD_BYTE_WRITE
 	ret = MTD_WRITE(dev->mtd, address, log_size, (FAR uint8_t *)log);
 #else
@@ -5298,7 +5312,32 @@ static int smart_journal_checkin(FAR struct smart_struct_s *dev, journal_log_t *
 	}
 
 	if (smart_validate_journal_crc(&buf) != OK) {
+		FAR const uint8_t *wrote = (FAR const uint8_t *)log;
+		FAR const uint8_t *readback = (FAR const uint8_t *)&buf;
+		int diff = 0;
+		int i;
+
 		fdbg("Checkin Error, verify crc failed buf crc16 : %d calc crc : %d\n", UINT8TOUINT16(buf.crc16), smart_calc_journal_crc(&buf));
+
+		/* TEMP DEBUG (journal write investigation): compare the bytes we
+		 * handed to the MTD layer with the bytes it gave back.
+		 *   identical bytes        -> checksum path, not the flash
+		 *   read back all 0xff     -> the program never reached the array
+		 *   mix of the two         -> program cut short or slot not erased
+		 */
+
+		fdbg("JDBG: seq : %d address : %u psector : %d type : %d size : %d crc over RAM copy : %d\n",
+		     dev->journal_seq, address, psector, type, (int)log_size, smart_calc_journal_crc(log));
+		for (i = 0; i < (int)log_size; i++) {
+			if (wrote[i] != readback[i]) {
+				diff++;
+			}
+
+			fdbg("JDBG: [%02d] wrote : %02x read : %02x%s\n", i, wrote[i], readback[i],
+			     wrote[i] != readback[i] ? "   <== DIFF" : "");
+		}
+
+		fdbg("JDBG: %d of %d bytes differ\n", diff, (int)log_size);
 		return -EIO;
 	}
 
@@ -6100,6 +6139,23 @@ int smart_initialize(int minor, FAR struct mtd_dev_s *mtd, FAR const char *partn
 #ifdef CONFIG_SMARTFS_MULTI_ROOT_DIRS
 		dev->minor = minor;
 #endif
+
+#ifdef CONFIG_MTD_SMART_JOURNALING
+		/* Initialize the journal before scanning the device.
+		 * smart_journal_init() is the only pass that replays the journal
+		 * and rebuilds journal_seq, the block map and the write address,
+		 * and both smart_scan() and every later journaled write depend
+		 * on that state.  Scanning first makes smart_scan() report the
+		 * journal as empty and lets writes be aimed at slots that still
+		 * hold pre-cut records, which then fail their CRC verification.
+		 */
+		ret = smart_journal_init(dev);
+		if (ret < 0) {
+			fdbg("journal init failed ret : %d\n", ret);
+			goto errout;
+		}
+#endif
+
 		/* Do a scan of the device. */
 		smart_scan(dev);
 
@@ -6145,16 +6201,6 @@ int smart_initialize(int minor, FAR struct mtd_dev_s *mtd, FAR const char *partn
 			fdbg("register_blockdriver failed: %d\n", -ret);
 			goto errout;
 		}
-
-#ifdef CONFIG_MTD_SMART_JOURNALING
-		/* Now ready to initialize journal here */
-		ret = smart_journal_init(dev);
-		if (ret < 0) {
-			fdbg("journal init failed ret : %d\n", ret);
-			goto errout;
-		}
-#endif
-
 	}
 
 	return OK;
