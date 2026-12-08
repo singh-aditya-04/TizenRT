@@ -350,7 +350,8 @@ static int smartfs_open(FAR struct file *filep, FAR const char *relpath,
 	 * when writing.
 	 */
 
-	if (sf->currsector != SMARTFS_ERASEDSTATE_16BIT) {
+	if ((sf->currsector != SMARTFS_ERASEDSTATE_16BIT) &&
+	    (sf->bflags & SMARTFS_BFLAG_DIRTY) == 0) {
 		readwrite.logsector = sf->currsector;
 		readwrite.offset    = 0;
 		readwrite.count     = fs->fs_llformat.availbytes;
@@ -564,6 +565,17 @@ static ssize_t smartfs_read(FAR struct file *filep, FAR char *buffer,
 		readwrite.count = fs->fs_llformat.availbytes;
 		ret = FS_IOCTL(fs, BIOC_READSECT, (unsigned long)&readwrite);
 		if (ret < 0) {
+			if (ret == -EINVAL) {
+				/* The chained logical sector has no physical mapping: a
+				 * dangling link left by a power cut.  Treat it as the end
+				 * of the chain instead of failing the read. */
+
+				fwarn("WARNING: sector %d not mapped, treating as EOF\n",
+				      sf->currsector);
+				sf->currsector = SMARTFS_ERASEDSTATE_16BIT;
+				break;
+			}
+
 			ferr("ERROR: Error %d reading sector %d data\n",
 			     ret, sf->currsector);
 			goto errout_with_lock;
@@ -1509,6 +1521,19 @@ static int smartfs_bind(FAR struct inode *blkdriver, FAR const void *data,
 		return ret;
 	}
 
+#ifdef CONFIG_SMARTFS_POWERLOSS_RECOVERY
+	/* Repair any power-loss damage (dangling chains, unmapped entries,
+	 * duplicate entries, isolated sectors) before the volume becomes
+	 * visible to applications. */
+
+	ret = smartfs_sector_recovery(fs);
+	if (ret < 0) {
+		nxmutex_unlock(&g_lock);
+		fs_heap_free(fs);
+		return ret;
+	}
+#endif
+
 	*handle = fs;
 	nxmutex_unlock(&g_lock);
 	return OK;
@@ -2018,11 +2043,12 @@ static void smartfs_stat_common(FAR struct smartfs_mountpt_s *fs,
 			buf->st_mode |= S_IFREG;
 		}
 
+	}
 		buf->st_size    = entry->datlen;
 		buf->st_blksize = fs->fs_llformat.availbytes;
 		buf->st_blocks  = (buf->st_size + buf->st_blksize - 1) /
-		                  buf->st_blksize;
-	}
+                          buf->st_blksize;
+
 }
 
 /****************************************************************************

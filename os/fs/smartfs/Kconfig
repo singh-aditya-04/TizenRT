@@ -62,4 +62,17 @@ config SMARTFS_ALIGNED_ACCESS
 		Endian instances of SmartFS exist that already have
 		directories with data stored in big endian mode.
 
+config SMARTFS_POWERLOSS_RECOVERY
+	bool "Repair power-loss damage at mount time"
+	default y
+	---help---
+		At mount time, walk the directory tree and repair the damage
+		caused by an interrupted write, extend or rename: chain links
+		that point to logical sectors that were never committed are
+		removed, directory entries whose first sector is not mapped
+		are deactivated, duplicate entries are arbitrated by their
+		timestamp, and isolated (unreachable) sectors are released.
+
+		This replaces the legacy SMART journaling support.
+
 endif

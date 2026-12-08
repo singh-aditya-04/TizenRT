@@ -2430,6 +2430,8 @@ static int smart_scan(FAR struct smart_struct_s *dev)
 
 	ret = OK;
 
+
+
 err_out:
 	return ret;
 }
@@ -5139,6 +5141,28 @@ static int smart_ioctl(FAR struct inode *inode, int cmd, unsigned long arg)
 		/* Do a logical sector read and return the data */
 
 		ret = smart_readsector(dev, arg);
+		goto ok_out;
+
+	case BIOC_FIBMAP:
+
+		/* Return the physical sector mapped to a logical sector, or
+		 * 0xffff when the logical sector is not allocated, i.e. its
+		 * write was never committed.  Used by smartfs mount-time
+		 * power-loss recovery. */
+
+		{
+			uint16_t logsector = (uint16_t)arg;
+
+			if (logsector >= dev->totalsectors) {
+				ret = -EINVAL;
+			} else {
+#ifndef CONFIG_MTD_SMART_MINIMIZE_RAM
+				ret = (int)dev->smap[logsector];
+#else
+				ret = (int)smart_cache_lookup(dev, logsector);
+#endif
+			}
+		}
 		goto ok_out;
 
 	case BIOC_LLFORMAT:

@@ -339,6 +339,9 @@ struct smartfs_mountpt_s {
 	FAR char                     *fs_rwbuffer;   /* Read/Write working buffer */
 	FAR char                     *fs_workbuffer; /* Working buffer */
 	uint8_t                       fs_rootsector; /* Root directory sector num */
+	uint32_t                      entry_seq;     /* Monotonic directory entry
+                                              * sequence used to stamp entries
+                                              * when the board has no RTC */
 };
 
 /****************************************************************************
@@ -386,6 +389,11 @@ int smartfs_shrinkfile(FAR struct smartfs_mountpt_s *fs,
 
 int smartfs_extendfile(FAR struct smartfs_mountpt_s *fs,
         FAR struct smartfs_ofile_s *sf, off_t length);
+
+void smartfs_setbuffer(FAR struct smart_read_write_s *rw, uint16_t logsector,
+        uint16_t offset, uint16_t count, FAR uint8_t *buffer);
+
+int smartfs_sector_recovery(FAR struct smartfs_mountpt_s *fs);
 
 uint16_t smartfs_rdle16(FAR const void *val);
 
