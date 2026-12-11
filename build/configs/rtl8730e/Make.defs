@@ -129,6 +129,9 @@ ARCHCCVERSION = ${shell $(CC) -v 2>&1 | sed -n '/^gcc version/p' | sed -e 's/^gc
 ARCHCCMAJOR = ${shell echo $(ARCHCCVERSION) | cut -d'.' -f1}
 ARCHCCMINOR = ${shell echo $(ARCHCCVERSION) | cut -d'.' -f2}
 
+
+# KASAN instrumentation - follows NuttX - use CONFIG_MM_KASAN_INSTRUMENT_ALL
+
 ifeq ($(CONFIG_DEBUG_SYMBOLS),y)
   ARCHOPTIMIZATION = -g
 endif
@@ -138,7 +141,16 @@ ifneq ($(CONFIG_DEBUG_NOOPT),y)
 endif
 
 ifeq ($(CONFIG_FRAME_POINTER),y)
-  ARCHOPTIMIZATION += -fomit-frame-pointer -mapcs -mno-sched-prolog
+ ARCHOPTIMIZATION += -fno-omit-frame-pointer -mno-sched-prolog
+endif
+ifeq ($(CONFIG_SCHED_BACKTRACE),y)
+  ARCHOPTIMIZATION += -funwind-tables
+endif
+ifeq ($(CONFIG_MM_KASAN_INSTRUMENT_ALL),y)
+  ARCHOPTIMIZATION += -fsanitize=kernel-address
+  ARCHOPTIMIZATION += -fno-omit-frame-pointer
+  ARCHOPTIMIZATION += --param asan-stack=0
+  ARCHOPTIMIZATION += --param asan-instrumentation-with-call-threshold=0
 endif
 
 ARCHCFLAGS += -fno-builtin -fno-common

@@ -197,10 +197,39 @@ SECTIONS
 		_etext_ram = ABSOLUTE(.);
 	} > CA32_BL3_DRAM_NS
 
+	/* An .ARM.exidx entry points at its function with a prel31 (signed
+	 * 1 GiB) offset, and the table below lives in the XIP flash region
+	 * (CA32_IMG2_XIP = 0x0E000020).  The .code output section above runs
+	 * from PSRAM (CA32_BL3_DRAM_NS = 0x60100000), i.e. more than 1 GiB
+	 * away, so an exidx entry for a RAM-resident function can never be
+	 * encoded ("relocation truncated to fit: R_ARM_PREL31").  Drop those
+	 * entries: unwinding then simply stops at a RAM-resident frame.  The
+	 * list below mirrors exactly the inputs of the .code section above.
+	 */
+	/DISCARD/ :
+	{
+		*(.ARM.exidx.sramdram.only.text*)
+		*(.ARM.exidx.timesensitive.text*)
+		*arm_head.o(.ARM.exidx*)
+		*arm_cpuhead.o(.ARM.exidx*)
+		*arm_mmu.o(.ARM.exidx*)
+		*arm_cpupause.o(.ARM.exidx*)
+		*arm_testset.o(.ARM.exidx*)
+		*spinlock.o(.ARM.exidx*)
+		*(.ARM.extab.sramdram.only.text*)
+		*(.ARM.extab.timesensitive.text*)
+		*arm_head.o(.ARM.extab*)
+		*arm_cpuhead.o(.ARM.extab*)
+		*arm_mmu.o(.ARM.extab*)
+		*arm_cpupause.o(.ARM.extab*)
+		*arm_testset.o(.ARM.extab*)
+		*spinlock.o(.ARM.extab*)
+	}
+
 	/* C++ .ARM.extab/.ARM.exidx address shall same as *(.text*) */
 	.ARM.extab  : 
 	{
-		*(.ARM.extab* .gnu.linkonce.armextab.*)
+		EXCLUDE_FILE (*arm_head.o *arm_cpuhead.o *arm_mmu.o *arm_cpupause.o *arm_testset.o *spinlock.o) *(.ARM.extab* .gnu.linkonce.armextab.*)
 	} > CA32_IMG2_XIP
 
 	.ARM.exidx :
