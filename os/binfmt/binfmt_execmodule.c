@@ -50,6 +50,7 @@
 #include <sched.h>
 #include <debug.h>
 #include <errno.h>
+#include <unistd.h>
 
 #include <tinyara/addrenv.h>
 #include <tinyara/arch.h>
@@ -223,6 +224,12 @@ int exec_module(FAR struct binary_s *binp,
 
 		*(FAR uint32_t *)(binp->sections[BIN_DATA]) =
 		  (uint32_t)(uintptr_t)binp->uheap;
+
+		/* Register the heap with the kernel app-heap registry so that
+		 * 'heapinfo' (mminfo MMINFOIOC_PARSE / HEAPINFO_HEAP_TYPE_BINARY)
+		 * can find it by name (legacy mm_add_app_heap_list() contract). */
+
+		mm_add_app_heap_list(binp->uheap, binp->bin_name);
 	}
 #endif
 
@@ -293,6 +300,22 @@ int exec_module(FAR struct binary_s *binp,
 	stackaddr = binp->stackaddr;
 #endif
 
+#if defined(CONFIG_APP_BINARY_SEPARATION) && defined(CONFIG_BUILD_PROTECTED)
+	/* Legacy exec_module(): stamp rtcb->uheap = binp->uheap across the
+	 * spawn.  The new task's initial stack is allocated in the loader's
+	 * context (up_create_stack -> kumm_memalign) and must come from the
+	 * binary's own, PL0-accessible heap; nxtask_init() then inherits the
+	 * stamped value into the new task's tcb for its lifetime. */
+
+	FAR struct tcb_s *rtcb = this_task();
+	FAR void *saved_uheap = NULL;
+
+	if (rtcb != NULL && binp->uheap != NULL) {
+		saved_uheap = rtcb->uheap;
+		rtcb->uheap = binp->uheap;
+	}
+#endif
+
 	if (argv && argv[0]) {
 		ret = nxtask_init(tcb, argv[0], binp->priority, stackaddr,
 		                  binp->stacksize, binp->entrypt, &argv[1],
@@ -303,10 +326,41 @@ int exec_module(FAR struct binary_s *binp,
 		                  envp, actions);
 	}
 
+#if defined(CONFIG_APP_BINARY_SEPARATION) && defined(CONFIG_BUILD_PROTECTED)
+	if (rtcb != NULL && binp->uheap != NULL) {
+		rtcb->uheap = saved_uheap;
+	}
+#endif
+
 	if (ret < 0) {
 		berr("nxtask_init() failed: %d\n", ret);
 		goto errout_with_addrenv;
 	}
+
+#if defined(CONFIG_APP_BINARY_SEPARATION) && defined(CONFIG_DEBUG_MM_HEAPINFO)
+	if (binp->uheap != NULL) {
+		/* Re-initialize the binary heap alloc list information
+		 * (legacy TizenRT exec_module contract).  The loading
+		 * thread may have allocated from the binary's heap while
+		 * loading, but it is not part of the binary, so exclude
+		 * that data from the per-thread heap accounting.
+		 */
+
+		int hashpid = PIDHASH(getpid());
+
+		binp->uheap->alloc_list[hashpid].pid = HEAPINFO_INIT_INFO;
+		binp->uheap->alloc_list[hashpid].curr_alloc_size = 0;
+		binp->uheap->alloc_list[hashpid].num_alloc_free = 0;
+
+		/* Exclude the stack node from the heap usage of the thread
+		 * that allocated it (it is shown separately as stack
+		 * usage) and stamp it with the new task's pid.
+		 */
+
+		heapinfo_exclude_stacksize(tcb->stack_alloc_ptr);
+		heapinfo_set_stack_node(tcb->stack_alloc_ptr, tcb->pid);
+	}
+#endif
 
 	/* The copied argv and envp can now be released */
 

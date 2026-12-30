@@ -55,6 +55,27 @@ uint32_t *g_umm_app_id;
 FAR const struct userspace_s *g_lib_userspace;
 #endif
 
+#if defined(CONFIG_APP_BINARY_SEPARATION) && defined(CONFIG_BUILD_PROTECTED) && \
+	defined(CONFIG_BINARY_MANAGER) && defined(CONFIG_SUPPORT_COMMON_BINARY)
+/****************************************************************************
+ * Name: binfmt_default_uheap
+ *
+ * Description:
+ *   Heap to attach to EL0 tasks that are spawned by kernel tasks (which
+ *   have no binary heap of their own): the common binary's heap, the
+ *   first user binary loaded.  Its memory is PL0-accessible, so stacks
+ *   and libc allocations taken from it remain usable at EL0.
+ *
+ ****************************************************************************/
+
+extern struct binary_s *g_lib_binp;
+
+FAR void *binfmt_default_uheap(void)
+{
+	return (g_lib_binp != NULL) ? (FAR void *)g_lib_binp->uheap : NULL;
+}
+#endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -237,6 +258,12 @@ int load_binary(int binary_idx, FAR const char *filename, load_attr_t *load_attr
 
 			*(FAR uint32_t *)(bin->sections[BIN_DATA]) =
 			  (uint32_t)(uintptr_t)bin->uheap;
+
+			/* Register with the app-heap registry under the common
+			 * binary name so 'heapinfo -a' can dump it (legacy
+			 * mm_add_app_heap_list() contract). */
+
+			mm_add_app_heap_list(bin->uheap, (FAR char *)BM_CMNLIB_NAME);
 		}
 
 		/* Update binary table */

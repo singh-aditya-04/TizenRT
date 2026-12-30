@@ -599,21 +599,6 @@ void nx_start(void)
 		up_allocate_pgheap(&heap_start, &heap_size);
 		mm_pginitialize(heap_start, heap_size);
 #endif
-
-#if defined(CONFIG_APP_BINARY_SEPARATION) && !defined(MM_KERNEL_USRHEAP_INIT) && \
-	!(defined(CONFIG_BUILD_PROTECTED) && defined(CONFIG_NUTTX_USERSPACE) && (CONFIG_NUTTX_USERSPACE) != 0)
-		/* TizenRT binary-separation: there is no MM_KERNEL_USRHEAP_INIT
-		 * block and no userspace image, so USR_HEAP (= g_mmheap, the base
-		 * heap behind kumm_*/umm_*/BASE_HEAP) is never initialized by the
-		 * common nx_start code.  Initialize it once, on its own band
-		 * (see up_allocate_heap in amebasmart_allocateheap.c).  At app
-		 * load time binfmt re-points USR_HEAP to the per-binary heap. */
-		if (USR_HEAP == NULL) {
-			up_allocate_heap(&heap_start, &heap_size);
-			lowsyslog("<Um>umm=%08x+%08x\n", (unsigned)(uintptr_t)heap_start, (unsigned)heap_size);
-			umm_initialize(heap_start, heap_size);
-		}
-#endif
 	}
 #endif
 

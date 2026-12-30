@@ -602,6 +602,10 @@ struct tcb_s {
 
 	FAR struct tcb_s *bin_flink;           /* Doubly linked list per binary   */
 	FAR struct tcb_s *bin_blink;
+
+	FAR void *uheap;                       /* Heap of the binary this task
+	                                        * belongs to (stamped by the
+	                                        * loader; legacy tcb->uheap) */
 #endif
 
 	/* Group membership *******************************************************/

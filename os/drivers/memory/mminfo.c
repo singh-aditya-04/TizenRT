@@ -33,6 +33,7 @@
  * Private Function Prototypes
  ****************************************************************************/
 
+
 static int mminfo_ioctl(FAR struct file *filep, int cmd, unsigned long arg);
 static ssize_t mminfo_read(FAR struct file *filep, FAR char *buffer, size_t len);
 static ssize_t mminfo_write(FAR struct file *filep, FAR const char *buffer, size_t len);
@@ -77,6 +78,10 @@ static int mminfo_ioctl(FAR struct file *filep, int cmd, unsigned long arg)
 	struct mallinfo *retmem;
 
 	/* Handle built-in ioctl commands */
+#if defined(CONFIG_DEBUG_MM_HEAPINFO)
+    heapinfo_option_t *option;
+    struct mm_heap_s *heap = NULL;
+#endif
 
 	switch (cmd) {
 	case MMINFOIOC_HEAP:
@@ -84,33 +89,64 @@ static int mminfo_ioctl(FAR struct file *filep, int cmd, unsigned long arg)
 #ifdef CONFIG_MM_KERNEL_HEAP
 		mem = kmm_mallinfo();
 #else
-		mem = kumm_mallinfo();
+		mem = mm_mallinfo((FAR struct mm_heap_s *)USR_HEAP);
 #endif
 		*retmem = mem;
 		break;
-
 	case MMINFOIOC_PARSE:
-		/* The heapinfo parse helpers (heapinfo_parse_heap(),
-		 * heapinfo_dump_heap() and friends) are not built in the
-		 * NuttX 12.13.0 based kernel; the heapinfo/debug memory
-		 * reporting is provided through procfs instead.
-		 */
-		ret = -ENOSYS;
-		break;
-
+#if defined(CONFIG_DEBUG_MM_HEAPINFO)
+		option = (heapinfo_option_t *)arg;
+		switch (option->heap_type) {
+		case HEAPINFO_HEAP_TYPE_KERNEL:
+			heap = (FAR struct mm_heap_s *)KRN_HEAP;
+			break;
 #ifdef CONFIG_APP_BINARY_SEPARATION
-	case MMINFOIOC_MNG_ALLOCFAIL:
-		/* The kernel-side allocation-failure dump helper is not built
-		 * in the NuttX 12.13.0 based kernel.
-		 */
-		ret = -ENOSYS;
-		break;
+		case HEAPINFO_HEAP_TYPE_BINARY:
+			heap = mm_get_app_heap_with_name(option->app_name);
+			break;
+#endif
+		case HEAPINFO_HEAP_TYPE_USER:
+			/* Flat build: the heap where user tasks' malloc() memory
+			 * lives, user app leaks are found by walking this heap.
+			 */
+			heap = (FAR struct mm_heap_s *)USR_HEAP;
+			break;
 
-	case MMINFOIOC_GC:
-		/* sched_garbagecollection() is not provided by the
-		 * NuttX 12.13.0 based kernel.
+		default:
+			break;
+		}
+		if (heap == NULL) {
+			ret = -EINVAL;
+			break;
+		}
+		if (option->mode == HEAPINFO_DUMP_HEAP) {
+			heapinfo_dump_heap(heap);
+			break;
+		}
+		if (option->mode == HEAPINFO_INIT_PEAK) {
+			heapinfo_reset_peak(heap);
+			break;
+		}
+
+		heapinfo_parse_heap(heap, option->mode, option->pid);
+		break;
+#endif
+#if defined(CONFIG_APP_BINARY_SEPARATION) && defined(CONFIG_MM_MANAGE_ALLOCFAIL)
+	case MMINFOIOC_MNG_ALLOCFAIL:
+		/* Binary separation has no single user heap: attribute the
+		 * failure to the heap of the task that raised it (this ioctl
+		 * runs in the faulting task's context); flat/other builds
+		 * keep USR_HEAP.
 		 */
-		ret = -ENOSYS;
+#if defined(CONFIG_BUILD_PROTECTED) && defined(__KERNEL__)
+		mm_manage_alloc_fail(mm_task_heap(),
+#else
+		mm_manage_alloc_fail((FAR struct mm_heap_s *)USR_HEAP,
+#endif
+			(size_t)((struct mm_alloc_fail_s *)arg)->size,
+			(size_t)((struct mm_alloc_fail_s *)arg)->align,
+			MM_HEAP_TYPE_USER,
+			(mmaddress_t)((struct mm_alloc_fail_s *)arg)->caller);
 		break;
 #endif
 	default:

@@ -78,7 +78,7 @@ static uint32_t g_user_l2table[256]
  *                               (kernel L1 page tables + idle stack; never
  *                               exposed to user mode)
  *
- *   Called once from up_allocate_heap(), i.e. early in nx_start() on the
+ *   Called once from up_allocate_kheap(), i.e. early in nx_start() on the
  *   boot CPU with the MMU already enabled and before any user task can
  *   exist.  Secondary CPUs pick the new descriptors up from memory when
  *   they enable their MMU.
@@ -144,32 +144,18 @@ static void amebasmart_map_usermemory(void)
  *   hardware/amebasmart_memorymap.h).  The heap is the PSRAM between the
  *   end of the image and the IDLE stack.
  *
+ *   The protected/loadable build never calls this function: nx_start()'s
+ *   base user-heap init (MM_KERNEL_USRHEAP_INIT) is disabled for
+ *   CONFIG_APP_BINARY_SEPARATION and each binary's heap is created by
+ *   the binary manager from its own BIN_HEAP section (see the legacy
+ *   TizenRT heap model; BASE_HEAP resolves to the task's tcb->uheap).
+ *
  ****************************************************************************/
 
 void up_allocate_heap(void **heap_start, size_t *heap_size)
 {
-#ifdef CONFIG_BUILD_PROTECTED
-	/* Make the umm/app1/common DDR bands user-accessible before any user
-	 * task is spawned (see amebasmart_map_usermemory). */
-
-	amebasmart_map_usermemory();
-#endif
-
-	/* Base (user) heap for CONFIG_SUPPORT_COMMON_BINARY: NuttX 12.13's
-	 * nx_start() calls up_allocate_heap() + kumm_initialize(=umm_initialize)
-	 * in addition to kmm_initialize(up_allocate_kheap()).  Give umm its own
-	 * band so it never overlaps kmm (overlap = heap corruption at first
-	 * alloc).
-	 *
-	 * Static top-of-DRAM reservations baked into each binary's .trpk by its
-	 * generated linker script (build/output/bin/{app1,common}_*.ld):
-	 *   app1    0x63A80000..0x63F80000 (5MB, CONFIG_APP1_BIN_DYN_RAMSIZE)
-	 *   common  0x63F80000..0x63FF0000 (448KB static RAM)
-	 *   pgtables + idle stack 0x63FF0000..0x64000000
-	 * umm gets the 512KB directly below app1:
-	 * Band: [0x63A00000, 0x63A80000) */
-	uintptr_t base = (uintptr_t)0x63A00000u;
-	uintptr_t end = (uintptr_t)0x63A80000u;
+	uintptr_t base = (uintptr_t)_psram_heap_start;
+	uintptr_t end = IDLE_STACK_VBASE;
 
 	*heap_start = (void *)base;
 	*heap_size = end - base;
@@ -202,13 +188,23 @@ void up_allocate_heap(void **heap_start, size_t *heap_size)
 
 void up_allocate_kheap(FAR void **heap_start, FAR size_t *heap_size)
 {
-	/* Static reservations at the top of the 64MB DRAM (see up_allocate_heap
-	 * and the generated app1_*.ld / common_*.ld): app1 5MB at 0x63A80000,
-	 * common 448KB at 0x63F80000, pgtables+idle stack at 0x63FF0000.
-	 * kmm ends just below the umm band [0x63A00000, 0x63A80000) - this
-	 * matches the legacy APP_RAM_SIZE reservation:
-	 * kmm_end = 0x64000000 - (APP1_DYN + COMMON_STATIC) = 0x63A80000
-	 * minus the 512KB umm band = 0x63A00000. */
+#ifdef CONFIG_BUILD_PROTECTED
+	/* In the binary-separation model up_allocate_heap() is not called, so
+	 * this is the early hook that makes the user DDR bands PL0-accessible
+	 * before any user task can exist (see
+	 * amebasmart_map_usermemory). */
+
+	amebasmart_map_usermemory();
+#endif
+
+	/* Static reservations at the top of the 64MB DRAM (see the generated
+	 * app1_*.ld / common_*.ld): app1 5MB at 0x63A80000, common 448KB at
+	 * 0x63F80000, pgtables+idle stack at 0x63FF0000.  kmm ends at
+	 * 0x63A00000; the hole [0x63A00000, 0x63A80000) is unused (it was the
+	 * base-user-heap band of the pre-binary-manager bring-up and is kept
+	 * free so the binary RAM regions stay 1MB-aligned against the L1
+	 * table, matching amebasmart_map_usermemory).
+	 */
 	uintptr_t end = (uintptr_t)0x63A00000u;
 
 	uintptr_t base = (uintptr_t)_psram_heap_start;
