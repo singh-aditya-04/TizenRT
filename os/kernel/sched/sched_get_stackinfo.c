@@ -45,6 +45,8 @@
 
 #include <sys/types.h>
 #include <assert.h>
+#include <errno.h>
+#include <debug.h>
 
 #include "tinyara/sched.h"
 #include "sched/sched.h"
@@ -119,9 +121,37 @@ int nxsched_get_stackinfo(pid_t pid, FAR struct stackinfo_s *stackinfo)
 	}
 
 	if (ret >= 0) {
+		uintptr_t alloc = (uintptr_t)qtcb->stack_alloc_ptr;
+		uintptr_t base  = (uintptr_t)qtcb->stack_base_ptr;
+
 		stackinfo->adj_stack_size  = qtcb->adj_stack_size;
 		stackinfo->stack_alloc_ptr = qtcb->stack_alloc_ptr;
 		stackinfo->stack_base_ptr  = qtcb->stack_base_ptr;
+
+		/* Defensive sanity: stack_alloc_ptr must point at the TCB's own
+		 * stack region.  A wild value (e.g. the 0x144 garbage observed in
+		 * the flaky boot hang, where it propagated through
+		 * tls_get_info()->task_get_info()->getumask() and produced a
+		 * data abort at 0x188) means the TCB is corrupt or was recycled
+		 * while still running.  Refuse to hand it to the caller and echo
+		 * the victim's identity to the UART so the next occurrence names
+		 * the offending task instead of just crashing deep in libc.
+		 *
+		 * Valid task stacks live in the DDR/SRAM task-stack windows
+		 * (0x2xxxxxxx SRAM, 0x6xxxxxxx PSRAM); anything below the first
+		 * usable RAM page or unaligned is impossible.
+		 */
+
+		if (alloc < 0x20000000 || (alloc & 0x7) != 0 ||
+		    base < alloc) {
+			lowsyslog("<SI>badstack tid=%d tcb=%08x name=%s alloc=%08x base=%08x size=%u pid0=%d\n",
+				  (int)qtcb->pid, (unsigned int)(uintptr_t)qtcb,
+				  qtcb->name ? qtcb->name : "?",
+				  (unsigned int)alloc, (unsigned int)base,
+				  (unsigned int)qtcb->adj_stack_size,
+				  (int)(pid == 0));
+			ret = -EINVAL;
+		}
 	}
 
 	return ret;

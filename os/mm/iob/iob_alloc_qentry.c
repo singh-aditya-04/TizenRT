@@ -192,7 +192,15 @@ FAR struct iob_qentry_s *iob_alloc_qentry(void)
 {
 	/* Were we called from the interrupt level? */
 
+#if defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__)
 	if (up_interrupt_context() || sched_idletask()) {
+#else
+	/* up_interrupt_context() reads privileged TPIDRPRW: unavailable in the
+	 * user-binary copy of this library (EL0); a user task is never at
+	 * interrupt level.
+	 */
+	if (sched_idletask()) {
+#endif
 		/* Yes, then try to allocate an I/O buffer without waiting */
 
 		return iob_tryalloc_qentry();

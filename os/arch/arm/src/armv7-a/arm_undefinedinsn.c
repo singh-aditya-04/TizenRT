@@ -68,6 +68,25 @@ uint32_t *arm_undefinedinsn(uint32_t *regs)
 	tcb->xcp.regs = regs;
 	up_set_interrupt_context(true);
 
+	/* Minimal context for a fault that panics before logtask can drain
+	 * buffered syslog (and independent of the security-level gate):
+	 * without this the boot log shows only "<AS>?:0 panic". */
+
+	lowsyslog("<UI>pc=%08x lr=%08x sp=%08x psr=%08x pid=%d name=%s\n",
+		  (unsigned)regs[REG_PC], (unsigned)regs[REG_LR],
+		  (unsigned)regs[REG_SP], (unsigned)regs[REG_CPSR],
+		  (int)tcb->pid, (tcb->name && tcb->name[0]) ? tcb->name : "?");
+	if ((regs[REG_PC] >= 0x0c000000 && regs[REG_PC] < 0x10000000) ||
+	    (regs[REG_PC] >= 0x60000000 && regs[REG_PC] < 0x64000000)) {
+		if (regs[REG_CPSR] & 0x20) {
+			lowsyslog("<UI>insn=%04x (thumb)\n",
+				  *(FAR uint16_t *)regs[REG_PC]);
+		} else {
+			lowsyslog("<UI>insn=%08x (arm)\n",
+				  *(FAR uint32_t *)regs[REG_PC]);
+		}
+	}
+
 	/* Do not print the abort detail if the security level is high. */
 
 	if (!IS_SECURE_STATE()) {

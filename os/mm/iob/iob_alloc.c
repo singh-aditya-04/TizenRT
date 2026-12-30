@@ -265,7 +265,15 @@ FAR struct iob_s *iob_timedalloc(bool throttled, unsigned int timeout)
 {
 	/* Were we called from the interrupt level? */
 
+#if defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__)
 	if (up_interrupt_context() || sched_idletask() || timeout == 0) {
+#else
+	/* up_interrupt_context() reads privileged TPIDRPRW: unavailable in the
+	 * user-binary copy of this library (EL0); a user task is never at
+	 * interrupt level.
+	 */
+	if (sched_idletask() || timeout == 0) {
+#endif
 		/* Yes, then try to allocate an I/O buffer without waiting */
 
 		return iob_tryalloc(throttled);

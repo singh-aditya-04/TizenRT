@@ -72,10 +72,32 @@ CSRCS += crashdump.c
 endif
 
 # boardctl support (NuttX 12.13 moved boardctl.c from os/arch to
-# os/board) (TD-BUILD-02)
+# os/board) (TD-BUILD-02).  boardctl() is defined only in
+# $(TOPDIR)/board/boardctl.c and os/board/Makefile compiles that same file
+# into libboards.a, which is not on the link line, so board/libboard.a
+# (linked with -lboard) has to provide the symbol itself.
+#
+# This needs "vpath %.c", not a plain CSRCS entry, not VPATH and not an
+# explicit rule:
+#   - a bare CSRCS entry is unreachable because the source is not in this
+#     directory: "No rule to make target 'boardctl.c', needed by
+#     'boardctl.o'";
+#   - VPATH += :$(TOPDIR)/board makes the boardctl.o that os/board/Makefile
+#     leaves in that directory visible, so make treats our boardctl.o target
+#     as already built, never runs the compile and "ar rcs libboard.a"
+#     fails with "boardctl.o: No such file or directory";
+#   - an explicit "boardctl$(OBJEXT): $(TOPDIR)/board/boardctl.c" rule is
+#     overridden by the target-specific pattern rule
+#     "$(COBJS) $(LINKOBJS): %$(OBJEXT): %.c" further down ("warning:
+#     overriding recipe for target 'boardctl.o'"), which asks for a bare
+#     boardctl.c again.
+# "vpath %.c" redirects only *.c prerequisites, so the foreign object stays
+# invisible and the pattern rule below compiles the source into this
+# directory with $< set to the full path.  DEPPATH is what mkdeps.sh uses to
+# find the source when regenerating Make.dep.
 ifeq ($(CONFIG_LIB_BOARDCTL),y)
 DEPPATH += --dep-path $(TOPDIR)/board
-VPATH += :$(TOPDIR)/board
+vpath %.c $(TOPDIR)/board
 CSRCS += boardctl.c
 endif
 

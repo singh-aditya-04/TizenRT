@@ -187,6 +187,23 @@ int up_create_stack(struct tcb_s *tcb, size_t stack_size, uint8_t ttype)
 		top_of_stack  = STACKFRAME_ALIGN_DOWN(top_of_stack);
 		size_of_stack = top_of_stack - (uintptr_t)tcb->stack_alloc_ptr;
 
+		/* The TLS control block (struct tls_info_s) is later carved out
+		 * of the bottom of this allocation by tls_init_info() ->
+		 * up_stack_frame(), and tls_get_info() casts stack_alloc_ptr
+		 * directly to struct tls_info_s.  Zero the raw allocation's
+		 * TLS footprint up-front: the kmm/kumm allocator returns
+		 * recycled heap bytes, and a task that reaches an exit()/
+		 * tls_cleanup_popall() path without tls_init_info() would
+		 * otherwise read garbage tl_tos/tl_stack/tl_elem values and
+		 * branch to wild "destructor" addresses (observed: BLX
+		 * 0x80000000 prefetch abort at heapinfo task exit).
+		 * tls_init_info() re-zeroes and reserves this region via
+		 * up_stack_frame(), so do NOT advance stack_base_ptr here.
+		 */
+
+		memset(tcb->stack_alloc_ptr, 0,
+		       (sizeof(struct tls_info_s) + 7) & ~(size_t)7);
+
 		/* Save the adjusted stack values in the struct tcb_s */
 
 		tcb->stack_base_ptr = tcb->stack_alloc_ptr;

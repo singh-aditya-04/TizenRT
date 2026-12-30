@@ -563,7 +563,11 @@ typedef uint8_t spi_hwfeatures_t;
 
 /* Raw SPI I/O configuration (TizenRT extension, restored for the
  * 12.13.0 base - used by the audio ndp120/adam110 lower-half headers) */
-
+struct spi_io_msg {
+    unsigned char *rxbuf;
+    unsigned char *txbuf;
+    unsigned int length;
+};
 struct spi_io_config {
 	unsigned int bpw;        /* Bits per word */
 	int freq;                /* Clock speed */

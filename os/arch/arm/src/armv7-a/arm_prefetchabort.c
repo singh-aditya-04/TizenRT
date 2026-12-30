@@ -157,6 +157,14 @@ uint32_t *arm_prefetchabort(uint32_t *regs, uint32_t ifar, uint32_t ifsr)
 	tcb->xcp.regs = regs;
 	up_set_interrupt_context(true);
 
+	/* Minimal context that survives the security-level gate and the
+	 * unflushed buffered syslog on the panic path. */
+
+	lowsyslog("<PA>m pc=%08x ifar=%08x ifsr=%08x lr=%08x sp=%08x pid=%d name=%s\n",
+		  (unsigned)regs[REG_PC], (unsigned)ifar, (unsigned)ifsr,
+		  (unsigned)regs[REG_LR], (unsigned)regs[REG_SP],
+		  (int)tcb->pid, (tcb->name && tcb->name[0]) ? tcb->name : "?");
+
 	/* Crash -- possibly showing diagnostic debug information, but not
 	 * if the security level is high. */
 

@@ -50,7 +50,7 @@ enum tash_input_state_e {
 #define SELECT_TIMEOUT_SECS   (6)
 #define SELECT_TIMEOUT_USECS  (0)
 #endif
-#define TASH_TASK_STACKSIZE   (4096)
+#define TASH_TASK_STACKSIZE   (8192)
 #ifdef CONFIG_TASH_TASK_PRIORITY
 #define TASH_TASK_PRIORITY    (CONFIG_TASH_TASK_PRIORITY)
 #else

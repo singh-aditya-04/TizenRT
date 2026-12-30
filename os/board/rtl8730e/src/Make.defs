@@ -94,3 +94,4 @@ endif
 ifeq ($(CONFIG_WIFI_CSI),y)
 CSRCS += rtl8730e_rtk_csi.c
 endif
+

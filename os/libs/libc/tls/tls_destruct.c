@@ -75,6 +75,17 @@ void tls_destruct(void)
 	tls_dtor_t destructor;
 	int candidate;
 
+	/* tls_get_info() may legitimately return NULL (tasks whose TLS block
+	 * was never initialized), and task_get_info() then returns NULL as
+	 * well.  There is nothing to destruct in that case; falling through
+	 * would dereference NULL and/or call stale destructors held with
+	 * garbage tls_elem pointers.
+	 */
+
+	if (tls == NULL || info == NULL) {
+		return;
+	}
+
 	DEBUGASSERT(info != NULL);
 
 	for (candidate = CONFIG_TLS_NELEM - 1; candidate >= 0; candidate--) {
